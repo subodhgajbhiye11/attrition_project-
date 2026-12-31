@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Attrition watch</title>
+<style>
+:root{--bg:#eef2f4;--card:#fff;--ink:#17313b;--line:#cfdadf;--hi:#b3364a;--ok:#1d7a6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",sans-serif;padding:24px;max-width:1100px;margin:auto}
+h1{margin:0}h2{font-size:18px;margin:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;overflow-x:auto}
+.stats{display:flex;flex-wrap:wrap;gap:32px}.stats b{display:block;font-size:30px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px;border-bottom:1px solid var(--line)}
+.bar{display:inline-block;height:8px;background:var(--ok);margin-right:6px}.high .bar{background:var(--hi)}.high{color:var(--hi)}
+label{display:flex;justify-content:space-between;margin:4px 0}input{width:90px}
+button{background:var(--ink);color:#fff;border:0;padding:8px 14px;border-radius:4px;cursor:pointer}
+</style></head><body>
+<h1>Attrition watch</h1><p id="status">Connecting…</p>
+<section class="stats" id="stats"></section>
+<div class="grid">
+<section><h2>Highest risk</h2><table id="highest"></table></section>
+<section><h2>Live feed</h2><table id="latest"></table></section>
+<section><h2>Fairness audit (test data)</h2><div id="audit"></div></section>
+<section><h2>Check one employee</h2><form id="form"></form><p id="result" aria-live="polite"></p></section>
+</div>
+<script>
+const $=id=>document.getElementById(id), pct=x=>(x*100).toFixed(1)+'%';
+let limit=.35;
+const fields={salary_k:['Salary (thousands)',50],years:['Years at company',3],satisfaction:['Satisfaction (1–5)',3],
+overtime:['Overtime (0 or 1)',0],distance_km:['Distance (km)',10],promotion_gap:['Years since promotion',2]};
+$('form').innerHTML=Object.entries(fields).map(([k,[n,v]])=>`<label>${n}<input name="${k}" type="number" step="any" value="${v}" required></label>`).join('')+'<button>Predict risk</button>';
+$('form').onsubmit=async e=>{e.preventDefault();
+ try{const r=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});
+ const d=await r.json();$('result').textContent=d.error||`Resignation risk: ${pct(d.risk)}`;}
+ catch{$('result').textContent='Could not reach the server. Check that app.py is running.';}};
+const table=rows=>'<tr><th>ID</th><th>Years</th><th>Satisfaction</th><th>Risk</th></tr>'+rows.map(r=>`<tr class="${r.risk>=limit?'high':''}"><td>${r.id}</td><td>${r.years}</td><td>${r.satisfaction}</td><td><span class="bar" style="width:${r.risk*60}px"></span>${pct(r.risk)}</td></tr>`).join('');
+async function refresh(){
+ try{const d=await (await fetch('/api/dashboard')).json();limit=d.threshold;
+ $('status').textContent='Simulated data, updated '+new Date().toLocaleTimeString();
+ $('stats').innerHTML=[['Recent employees',d.total],['At risk',d.at_risk],['Average risk',pct(d.average)],['Test accuracy',pct(d.metrics.accuracy)],['ROC AUC',d.metrics.auc.toFixed(3)]].map(([n,v])=>`<div><b>${v}</b>${n}</div>`).join('');
+ $('highest').innerHTML=table(d.highest);$('latest').innerHTML=table(d.latest);
+ $('audit').innerHTML=Object.entries(d.audit).map(([k,a])=>`<p class="${a.ratio<.8?'high':''}"><b>${k=='gender'?'Gender':'Age group'}</b>: flag-rate ratio ${a.ratio.toFixed(2)} (${a.ratio<.8?'below 0.80, review':'passes the 0.80 check'})</p><table><tr><th>Group</th><th>People</th><th>Flagged</th><th>Leavers caught</th><th>False alarms</th></tr>${a.groups.map(g=>`<tr><td>${g.group}</td><td>${g.count}</td><td>${pct(g.flagged)}</td><td>${pct(g.caught)}</td><td>${pct(g.false_alarm)}</td></tr>`).join('')}</table>`).join('');
+ }catch{$('status').textContent='Connection lost. Check that app.py is running.';}}
+refresh();setInterval(refresh,3000);
+</script></body></html>
